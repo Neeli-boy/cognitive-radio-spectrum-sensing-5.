@@ -91,6 +91,6 @@ def next_sample():
     if st.session_state.sample_index < len(st.session_state.test_samples) - 1:
         st.session_state.sample_index += 1
 
-
 def previous_sample():
     if st.session_state.sample_index > 0:
+        st.session_state.sample_index -= 1

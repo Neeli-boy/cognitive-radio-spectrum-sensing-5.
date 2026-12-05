@@ -1,6 +1,7 @@
 
 import streamlit as st
 import pandas as pd
+import numpy as np
 import joblib
 import plotly.express as px
 import plotly.graph_objects as go
@@ -16,8 +17,8 @@ st.set_page_config(
 )
 
 FEATURES = ["Power", "Autocorr skew", "Autocorr kurt"]
-TARGET = "Signal presence (any)"
 
+# Observed training data ranges
 FEATURE_RANGES = {
     "Power": (-93.964806, -79.491580),
     "Autocorr skew": (-0.438609, 10.767625),
@@ -25,7 +26,7 @@ FEATURE_RANGES = {
 }
 
 # =====================================================
-# LOAD MODEL
+# LOAD TRAINED MODEL
 # =====================================================
 
 @st.cache_resource
@@ -35,11 +36,73 @@ def load_model():
 model = load_model()
 
 # =====================================================
-# CUSTOM DESIGN
+# GENERATE TEST INPUTS
+# =====================================================
+
+def generate_test_inputs(count=20):
+    """Generate simulated feature combinations within observed ranges."""
+
+    rng = np.random.default_rng()
+
+    samples = []
+
+    for _ in range(count):
+        samples.append({
+            "Power": round(
+                rng.uniform(*FEATURE_RANGES["Power"]), 6
+            ),
+            "Autocorr skew": round(
+                rng.uniform(*FEATURE_RANGES["Autocorr skew"]), 6
+            ),
+            "Autocorr kurt": round(
+                rng.uniform(*FEATURE_RANGES["Autocorr kurt"]), 6
+            )
+        })
+
+    return samples
+
+
+# =====================================================
+# SESSION STATE
+# =====================================================
+
+if "test_samples" not in st.session_state:
+    st.session_state.test_samples = generate_test_inputs()
+
+if "sample_index" not in st.session_state:
+    st.session_state.sample_index = 0
+
+if "batch_number" not in st.session_state:
+    st.session_state.batch_number = 1
+
+if "manual_mode" not in st.session_state:
+    st.session_state.manual_mode = False
+
+
+def next_sample():
+    if st.session_state.sample_index < len(st.session_state.test_samples) - 1:
+        st.session_state.sample_index += 1
+
+
+def previous_sample():
+    if st.session_state.sample_index > 0:
+        st.session_state.sample_index -= 1
+
+
+def generate_new_batch():
+    st.session_state.test_samples = generate_test_inputs()
+    st.session_state.sample_index = 0
+    st.session_state.batch_number += 1
+    st.session_state.manual_mode = False
+
+
+# =====================================================
+# CUSTOM CSS
 # =====================================================
 
 st.markdown("""
 <style>
+
 .stApp {
     background: linear-gradient(135deg, #071426, #0b1d35);
     color: #eaf2ff;
@@ -79,7 +142,7 @@ div[data-testid="stMetricValue"] {
     color: white;
     border: none;
     border-radius: 10px;
-    height: 3em;
+    min-height: 3em;
     font-weight: bold;
 }
 
@@ -87,14 +150,9 @@ div[data-testid="stSidebar"] {
     background: #09182a;
 }
 
-div[data-testid="stFileUploader"] {
-    background: #102640;
-    border: 1px dashed #35a7ff;
-    padding: 15px;
-    border-radius: 12px;
-}
 </style>
 """, unsafe_allow_html=True)
+
 
 # =====================================================
 # HEADER
@@ -102,19 +160,20 @@ div[data-testid="stFileUploader"] {
 
 st.markdown("""
 <h1 style="text-align:center; color:#35c9ff !important;">
-    📡 COGNITIVE RADIO
+📡 COGNITIVE RADIO
 </h1>
 
 <h3 style="text-align:center; font-weight:400;">
-    AI-Based Spectrum Sensing Dashboard
+AI-Based Spectrum Sensing Dashboard
 </h3>
 
 <p style="text-align:center; color:#91a9c4;">
-    Automated Dataset Classification | Random Forest
+Intelligent Signal Detection | Random Forest Classification
 </p>
 """, unsafe_allow_html=True)
 
 st.divider()
+
 
 # =====================================================
 # SIDEBAR
@@ -123,13 +182,12 @@ st.divider()
 with st.sidebar:
 
     st.markdown("## 📡 SYSTEM PANEL")
-    st.divider()
 
     st.success("Random Forest Model Loaded")
 
     st.write("**Algorithm:** Tuned Random Forest")
-    st.write("**Features:** 3")
-    st.write("**Classes:** 2")
+    st.write("**Input Features:** 3")
+    st.write("**Output Classes:** 2")
 
     st.divider()
 
@@ -142,535 +200,423 @@ with st.sidebar:
 
     st.divider()
 
-    st.markdown("### Input Features")
-    for feature in FEATURES:
-        st.caption(feature)
+    st.markdown("### Training Feature Ranges")
+
+    for feature, limits in FEATURE_RANGES.items():
+        st.caption(
+            f"{feature}: {limits[0]:.2f} to {limits[1]:.2f}"
+        )
 
     st.divider()
 
-    st.caption("Dataset-driven spectrum sensing prototype")
+    st.caption("Dataset-trained AI classification prototype")
+
 
 # =====================================================
-# DATASET UPLOAD
+# INPUT MODE
 # =====================================================
 
-st.markdown("## 📂 Upload Spectrum Sensing Dataset")
+st.markdown("## ⚙️ SPECTRUM TESTING")
 
 st.write(
-    "Upload your CSV dataset. The dashboard will automatically "
-    "read the signal features and classify each sample."
+    "Test the trained Random Forest using generated feature "
+    "combinations or manually enter your own values."
 )
 
-uploaded_file = st.file_uploader(
-    "Upload dataset.csv",
-    type=["csv"],
-    help="CSV must contain Power, Autocorr skew and Autocorr kurt."
+mode = st.radio(
+    "Select testing mode",
+    ["Automatic Test Samples", "Manual Input"],
+    horizontal=True
 )
 
-if uploaded_file is None:
+st.session_state.manual_mode = (mode == "Manual Input")
+
+
+# =====================================================
+# AUTOMATIC TEST MODE
+# =====================================================
+
+if not st.session_state.manual_mode:
+
+    st.markdown("### 🎛️ Automated Test Navigation")
 
     st.info(
-        "Upload your dataset CSV to begin automatic spectrum classification."
+        "These are newly generated simulated feature combinations. "
+        "They are not rows copied from your training dataset."
     )
 
-    st.markdown("""
-    **Required feature columns:**
-    - Power
-    - Autocorr skew
-    - Autocorr kurt
+    total = len(st.session_state.test_samples)
+    index = st.session_state.sample_index
 
-    **Optional target column:**
-    - Signal presence (any)
-    """)
+    nav1, nav2, nav3 = st.columns([1, 2, 1])
 
-    st.stop()
+    with nav1:
+        st.button(
+            "⬅ PREVIOUS (−)",
+            on_click=previous_sample,
+            disabled=(index == 0),
+            use_container_width=True
+        )
 
-# =====================================================
-# READ DATASET
-# =====================================================
+    with nav2:
+        st.markdown(
+            f"<h3 style='text-align:center;'>"
+            f"TEST SAMPLE {index + 1} / {total}"
+            f"</h3>",
+            unsafe_allow_html=True
+        )
 
-try:
-    uploaded_file.seek(0)
-    df = pd.read_csv(uploaded_file)
+    with nav3:
+        st.button(
+            "NEXT (+) ➡",
+            on_click=next_sample,
+            disabled=(index == total - 1),
+            use_container_width=True
+        )
 
-except Exception as e:
-    st.error(f"Unable to read CSV file: {e}")
-    st.stop()
+    st.progress((index + 1) / total)
 
-# Check required features
-
-missing_features = [
-    feature for feature in FEATURES
-    if feature not in df.columns
-]
-
-if missing_features:
-
-    st.error(
-        "Dataset is missing required columns: "
-        + ", ".join(missing_features)
-    )
-
-    st.stop()
-
-if df.empty:
-    st.error("The uploaded dataset contains no samples.")
-    st.stop()
-
-# Check numeric values
-
-for feature in FEATURES:
-    df[feature] = pd.to_numeric(
-        df[feature],
-        errors="coerce"
-    )
-
-if df[FEATURES].isnull().any().any():
-
-    st.error(
-        "Some feature values are missing or non-numeric. "
-        "Please upload a clean dataset."
-    )
-
-    st.stop()
-
-# Check target if available
-
-has_target = TARGET in df.columns
-
-if has_target:
-
-    df[TARGET] = pd.to_numeric(
-        df[TARGET],
-        errors="coerce"
-    )
-
-    if df[TARGET].isnull().any():
-
-        st.error("The target column contains missing or invalid values.")
-        st.stop()
-
-    if not df[TARGET].isin([0, 1]).all():
-
-        st.error("Target values must be either 0 or 1.")
-        st.stop()
-
-# =====================================================
-# RESET INDEX WHEN NEW FILE IS UPLOADED
-# =====================================================
-
-if "loaded_filename" not in st.session_state:
-    st.session_state.loaded_filename = None
-
-if "sample_index" not in st.session_state:
-    st.session_state.sample_index = 0
-
-if st.session_state.loaded_filename != uploaded_file.name:
-
-    st.session_state.loaded_filename = uploaded_file.name
-    st.session_state.sample_index = 0
-
-# =====================================================
-# DATASET INFORMATION
-# =====================================================
-
-st.divider()
-
-st.markdown("## 📊 Dataset Overview")
-
-c1, c2, c3 = st.columns(3)
-
-with c1:
-    st.metric("Total Samples", f"{len(df):,}")
-
-with c2:
-    st.metric("Input Features", "3")
-
-with c3:
-    st.metric(
-        "Target Labels",
-        "Available" if has_target else "Not Available"
-    )
-
-if has_target:
-
-    absent_count = int((df[TARGET] == 0).sum())
-    present_count = int((df[TARGET] == 1).sum())
-
-    st.markdown("### Dataset Class Distribution")
-
-    class_df = pd.DataFrame({
-        "Class": ["Signal Absent", "Signal Present"],
-        "Samples": [absent_count, present_count]
-    })
-
-    class_fig = px.bar(
-        class_df,
-        x="Class",
-        y="Samples",
-        color="Class",
-        color_discrete_map={
-            "Signal Absent": "#35a7ff",
-            "Signal Present": "#16c784"
-        },
-        text="Samples"
-    )
-
-    class_fig.update_layout(
-        paper_bgcolor="#102640",
-        plot_bgcolor="#102640",
-        font_color="white",
-        showlegend=False,
-        height=300
-    )
-
-    st.plotly_chart(
-        class_fig,
+    st.button(
+        "🔄 GENERATE 20 NEW TEST SAMPLES",
+        on_click=generate_new_batch,
         use_container_width=True
     )
 
-# =====================================================
-# SAMPLE NAVIGATION
-# =====================================================
-
-st.divider()
-
-st.markdown("## 🎛️ AUTOMATED SPECTRUM CLASSIFICATION")
-
-total_samples = len(df)
-
-current_index = st.session_state.sample_index
-
-# Navigation buttons
-
-previous_col, position_col, next_col = st.columns([1, 2, 1])
-
-with previous_col:
-
-    if st.button(
-        "⬅ PREVIOUS (−)",
-        use_container_width=True,
-        disabled=(current_index == 0)
-    ):
-
-        st.session_state.sample_index -= 1
-        st.rerun()
-
-with position_col:
-
-    st.markdown(
-        f"<h3 style='text-align:center;'>"
-        f"SAMPLE {current_index + 1} / {total_samples}"
-        f"</h3>",
-        unsafe_allow_html=True
+    st.caption(
+        f"Generated test batch: {st.session_state.batch_number}"
     )
 
-with next_col:
+    current_sample = st.session_state.test_samples[index]
 
-    if st.button(
-        "NEXT (+) ➡",
-        use_container_width=True,
-        disabled=(current_index == total_samples - 1)
-    ):
+    # Editable values for the selected generated sample
+    st.markdown("### 📊 Current Input Features")
 
-        st.session_state.sample_index += 1
-        st.rerun()
+    c1, c2, c3 = st.columns(3)
 
-# Progress bar
+    with c1:
+        power = st.number_input(
+            "Power",
+            value=float(current_sample["Power"]),
+            format="%.6f",
+            key=f"auto_power_{st.session_state.batch_number}_{index}"
+        )
 
-progress = (current_index + 1) / total_samples
+    with c2:
+        skew = st.number_input(
+            "Autocorr skew",
+            value=float(current_sample["Autocorr skew"]),
+            format="%.6f",
+            key=f"auto_skew_{st.session_state.batch_number}_{index}"
+        )
 
-st.progress(progress)
+    with c3:
+        kurt = st.number_input(
+            "Autocorr kurt",
+            value=float(current_sample["Autocorr kurt"]),
+            format="%.6f",
+            key=f"auto_kurt_{st.session_state.batch_number}_{index}"
+        )
 
-# =====================================================
-# GET CURRENT SAMPLE
-# =====================================================
-
-sample = df.iloc[current_index]
-
-input_data = pd.DataFrame(
-    [[
-        sample["Power"],
-        sample["Autocorr skew"],
-        sample["Autocorr kurt"]
-    ]],
-    columns=FEATURES
-)
-
-# =====================================================
-# MODEL PREDICTION
-# =====================================================
-
-prediction = int(model.predict(input_data)[0])
-
-probabilities = model.predict_proba(input_data)[0]
-
-classes = list(model.classes_)
-
-absent_probability = (
-    float(probabilities[classes.index(0)]) * 100
-)
-
-present_probability = (
-    float(probabilities[classes.index(1)]) * 100
-)
-
-confidence = max(
-    absent_probability,
-    present_probability
-)
 
 # =====================================================
-# FEATURE DISPLAY
+# MANUAL INPUT MODE
 # =====================================================
-
-st.markdown("### 📡 Current Sample Features")
-
-f1, f2, f3 = st.columns(3)
-
-with f1:
-    st.metric(
-        "Power",
-        f"{sample['Power']:.4f}"
-    )
-
-with f2:
-    st.metric(
-        "Autocorr Skew",
-        f"{sample['Autocorr skew']:.4f}"
-    )
-
-with f3:
-    st.metric(
-        "Autocorr Kurtosis",
-        f"{sample['Autocorr kurt']:.4f}"
-    )
-
-# =====================================================
-# FEATURE RANGE VALIDATION
-# =====================================================
-
-out_of_range = []
-
-for feature in FEATURES:
-
-    low, high = FEATURE_RANGES[feature]
-
-    value = float(sample[feature])
-
-    if value < low or value > high:
-
-        out_of_range.append(feature)
-
-if out_of_range:
-
-    st.warning(
-        "This sample contains feature values outside the "
-        "observed training ranges: "
-        + ", ".join(out_of_range)
-        + ". Treat the prediction cautiously."
-    )
-
-# =====================================================
-# PREDICTION RESULT
-# =====================================================
-
-st.divider()
-
-st.markdown("## 🔍 AI CLASSIFICATION RESULT")
-
-if prediction == 1:
-
-    st.markdown("""
-    <div style="
-        background:#123b35;
-        border:1px solid #16c784;
-        border-radius:15px;
-        padding:25px;
-        text-align:center;
-    ">
-        <h1 style="color:#16e69a !important;">
-            🟢 SIGNAL PRESENT
-        </h1>
-        <h2>CHANNEL OCCUPIED</h2>
-        <p>Random Forest classified this sample as signal present.</p>
-    </div>
-    """, unsafe_allow_html=True)
 
 else:
 
-    st.markdown("""
-    <div style="
-        background:#132d48;
-        border:1px solid #35a7ff;
-        border-radius:15px;
-        padding:25px;
-        text-align:center;
-    ">
-        <h1 style="color:#35a7ff !important;">
-            🔵 SIGNAL ABSENT
-        </h1>
-        <h2>CHANNEL VACANT</h2>
-        <p>Random Forest classified this sample as signal absent.</p>
-    </div>
-    """, unsafe_allow_html=True)
+    st.markdown("### ✍️ Enter Your Own Feature Values")
 
-# =====================================================
-# ACTUAL LABEL COMPARISON
-# =====================================================
-
-if has_target:
-
-    actual = int(sample[TARGET])
-
-    actual_text = (
-        "SIGNAL PRESENT" if actual == 1
-        else "SIGNAL ABSENT"
+    st.caption(
+        "Enter feature values from an external measurement or "
+        "a test case you want to investigate."
     )
 
-    predicted_text = (
-        "SIGNAL PRESENT" if prediction == 1
-        else "SIGNAL ABSENT"
-    )
+    c1, c2, c3 = st.columns(3)
 
-    st.markdown("### 🎯 Prediction vs Actual Dataset Label")
+    with c1:
+        power = st.number_input(
+            "Power",
+            min_value=-150.0,
+            max_value=50.0,
+            value=-90.0,
+            format="%.6f",
+            key="manual_power"
+        )
 
-    a1, a2, a3 = st.columns(3)
+    with c2:
+        skew = st.number_input(
+            "Autocorr skew",
+            min_value=-100.0,
+            max_value=100.0,
+            value=8.5,
+            format="%.6f",
+            key="manual_skew"
+        )
 
-    with a1:
-        st.metric("Actual Dataset Label", actual_text)
+    with c3:
+        kurt = st.number_input(
+            "Autocorr kurt",
+            min_value=-100.0,
+            max_value=1000.0,
+            value=110.0,
+            format="%.6f",
+            key="manual_kurt"
+        )
 
-    with a2:
-        st.metric("AI Prediction", predicted_text)
-
-    with a3:
-
-        if prediction == actual:
-            st.success("CORRECT PREDICTION")
-        else:
-            st.error("INCORRECT PREDICTION")
-
-# =====================================================
-# METRICS
-# =====================================================
-
-st.markdown("")
-
-m1, m2, m3 = st.columns(3)
-
-with m1:
-    st.metric(
-        "Prediction",
-        "PRESENT" if prediction == 1 else "ABSENT"
-    )
-
-with m2:
-    st.metric(
-        "Model Confidence",
-        f"{confidence:.2f}%"
-    )
-
-with m3:
-    st.metric(
-        "Signal Present Probability",
-        f"{present_probability:.2f}%"
-    )
 
 # =====================================================
-# PROBABILITY CHARTS
+# ANALYSE BUTTON
 # =====================================================
 
 st.divider()
 
-chart1, chart2 = st.columns(2)
+analyse = st.button(
+    "🚀 ANALYSE SPECTRUM",
+    use_container_width=True
+)
 
-with chart1:
+if analyse:
 
-    st.markdown("### 🎯 Prediction Confidence")
+    # Build input DataFrame with exact training feature names
+    input_data = pd.DataFrame(
+        [[power, skew, kurt]],
+        columns=FEATURES
+    )
 
-    gauge = go.Figure(
-        go.Indicator(
-            mode="gauge+number",
-            value=confidence,
-            number={
-                "suffix": "%",
-                "font": {
-                    "color": "white",
-                    "size": 35
+    # Check training ranges
+    out_of_range = []
+
+    for feature in FEATURES:
+
+        low, high = FEATURE_RANGES[feature]
+        value = float(input_data.iloc[0][feature])
+
+        if value < low or value > high:
+            out_of_range.append(
+                f"{feature}: {value:.6f} "
+                f"(observed range: {low:.6f} to {high:.6f})"
+            )
+
+    # Run model prediction
+    prediction = int(model.predict(input_data)[0])
+
+    probabilities = model.predict_proba(input_data)[0]
+    classes = list(model.classes_)
+
+    absent_probability = (
+        float(probabilities[classes.index(0)]) * 100
+    )
+
+    present_probability = (
+        float(probabilities[classes.index(1)]) * 100
+    )
+
+    confidence = max(
+        absent_probability,
+        present_probability
+    )
+
+    # Store result for display after Streamlit reruns
+    st.session_state.last_result = {
+        "prediction": prediction,
+        "confidence": confidence,
+        "absent": absent_probability,
+        "present": present_probability,
+        "input": input_data.iloc[0].to_dict(),
+        "out_of_range": out_of_range
+    }
+
+
+# =====================================================
+# DISPLAY STORED RESULT
+# =====================================================
+
+if "last_result" in st.session_state:
+
+    result = st.session_state.last_result
+
+    prediction = result["prediction"]
+    confidence = result["confidence"]
+    absent_probability = result["absent"]
+    present_probability = result["present"]
+
+    st.divider()
+
+    st.markdown("## 🔍 SPECTRUM SENSING RESULT")
+
+    if result["out_of_range"]:
+
+        st.warning(
+            "Some inputs are outside the observed training feature "
+            "ranges. The model can still produce a prediction, "
+            "but its reliability is uncertain."
+        )
+
+        for warning in result["out_of_range"]:
+            st.write("• " + warning)
+
+    # Prediction card
+    if prediction == 1:
+
+        st.markdown("""
+        <div style="
+            background:#123b35;
+            border:1px solid #16c784;
+            border-radius:15px;
+            padding:25px;
+            text-align:center;
+        ">
+            <h1 style="color:#16e69a !important;">
+                🟢 SIGNAL PRESENT
+            </h1>
+            <h2>CHANNEL OCCUPIED</h2>
+            <p>Signal activity classified by the AI model.</p>
+        </div>
+        """, unsafe_allow_html=True)
+
+    else:
+
+        st.markdown("""
+        <div style="
+            background:#132d48;
+            border:1px solid #35a7ff;
+            border-radius:15px;
+            padding:25px;
+            text-align:center;
+        ">
+            <h1 style="color:#35a7ff !important;">
+                🔵 SIGNAL ABSENT
+            </h1>
+            <h2>CHANNEL VACANT</h2>
+            <p>No signal activity classified by the AI model.</p>
+        </div>
+        """, unsafe_allow_html=True)
+
+    # Metrics
+    m1, m2, m3 = st.columns(3)
+
+    with m1:
+        st.metric(
+            "Prediction",
+            "PRESENT" if prediction == 1 else "ABSENT"
+        )
+
+    with m2:
+        st.metric(
+            "Model Confidence",
+            f"{confidence:.2f}%"
+        )
+
+    with m3:
+        st.metric(
+            "Signal Present Probability",
+            f"{present_probability:.2f}%"
+        )
+
+    # Probability charts
+    st.divider()
+
+    chart1, chart2 = st.columns(2)
+
+    with chart1:
+
+        st.markdown("### 🎯 Prediction Confidence")
+
+        gauge = go.Figure(
+            go.Indicator(
+                mode="gauge+number",
+                value=confidence,
+                number={
+                    "suffix": "%",
+                    "font": {"color": "white", "size": 35}
+                },
+                gauge={
+                    "axis": {
+                        "range": [0, 100],
+                        "tickcolor": "white"
+                    },
+                    "bar": {"color": "#16c7d9"},
+                    "bgcolor": "#102640",
+                    "borderwidth": 1,
+                    "bordercolor": "#244666"
                 }
-            },
-            gauge={
-                "axis": {
-                    "range": [0, 100],
-                    "tickcolor": "white"
-                },
-                "bar": {
-                    "color": "#16c7d9"
-                },
-                "bgcolor": "#102640",
-                "borderwidth": 1,
-                "bordercolor": "#244666"
+            )
+        )
+
+        gauge.update_layout(
+            height=300,
+            paper_bgcolor="#102640",
+            font={"color": "white"}
+        )
+
+        st.plotly_chart(
+            gauge,
+            use_container_width=True
+        )
+
+    with chart2:
+
+        st.markdown("### 📈 Class Probability")
+
+        probability_df = pd.DataFrame({
+            "Class": ["Signal Absent", "Signal Present"],
+            "Probability": [
+                absent_probability,
+                present_probability
+            ]
+        })
+
+        fig = px.bar(
+            probability_df,
+            x="Class",
+            y="Probability",
+            text=probability_df["Probability"].map(
+                lambda x: f"{x:.2f}%"
+            ),
+            color="Class",
+            color_discrete_map={
+                "Signal Absent": "#35a7ff",
+                "Signal Present": "#16c784"
             }
         )
-    )
 
-    gauge.update_layout(
-        height=300,
-        paper_bgcolor="#102640",
-        font={"color": "white"}
-    )
+        fig.update_layout(
+            height=300,
+            paper_bgcolor="#102640",
+            plot_bgcolor="#102640",
+            font_color="white",
+            yaxis={
+                "range": [0, 110],
+                "title": "Probability (%)",
+                "gridcolor": "#29445f"
+            },
+            showlegend=False
+        )
 
-    st.plotly_chart(
-        gauge,
-        use_container_width=True
-    )
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
 
-with chart2:
+    # Input summary
+    st.divider()
 
-    st.markdown("### 📈 Class Probability")
+    st.markdown("### 🧮 Analysed Input Values")
 
-    probability_df = pd.DataFrame({
-        "Class": [
-            "Signal Absent",
-            "Signal Present"
-        ],
-        "Probability": [
-            absent_probability,
-            present_probability
+    summary = pd.DataFrame({
+        "Feature": FEATURES,
+        "Input Value": [
+            result["input"][feature]
+            for feature in FEATURES
         ]
     })
 
-    fig = px.bar(
-        probability_df,
-        x="Class",
-        y="Probability",
-        text=probability_df["Probability"].map(
-            lambda x: f"{x:.2f}%"
-        ),
-        color="Class",
-        color_discrete_map={
-            "Signal Absent": "#35a7ff",
-            "Signal Present": "#16c784"
-        }
+    st.dataframe(
+        summary,
+        use_container_width=True,
+        hide_index=True
     )
 
-    fig.update_layout(
-        height=300,
-        paper_bgcolor="#102640",
-        plot_bgcolor="#102640",
-        font_color="white",
-        yaxis={
-            "range": [0, 110],
-            "title": "Probability (%)",
-            "gridcolor": "#29445f"
-        },
-        showlegend=False
-    )
-
-    st.plotly_chart(
-        fig,
-        use_container_width=True
-    )
 
 # =====================================================
 # FEATURE IMPORTANCE
@@ -678,21 +624,30 @@ with chart2:
 
 st.divider()
 
-st.markdown("## 🧠 RANDOM FOREST FEATURE IMPORTANCE")
+st.markdown("## 🧠 MODEL FEATURE IMPORTANCE")
 
-if hasattr(model, "feature_importances_"):
+# Support both a direct RandomForest and GridSearchCV wrapper
+importance_model = model
+
+if hasattr(model, "best_estimator_"):
+    importance_model = model.best_estimator_
+
+if hasattr(importance_model, "feature_importances_"):
+
+    importance_values = importance_model.feature_importances_
 
     importance_df = pd.DataFrame({
         "Feature": FEATURES,
-        "Importance": model.feature_importances_
+        "Importance (%)": importance_values * 100
     })
 
-    importance_df["Importance (%)"] = (
-        importance_df["Importance"] * 100
+    importance_df = importance_df.sort_values(
+        "Importance (%)",
+        ascending=True
     )
 
     importance_fig = px.bar(
-        importance_df.sort_values("Importance (%)"),
+        importance_df,
         x="Importance (%)",
         y="Feature",
         orientation="h",
@@ -718,6 +673,13 @@ if hasattr(model, "feature_importances_"):
         use_container_width=True
     )
 
+else:
+
+    st.info(
+        "Feature importance is not exposed by the loaded model."
+    )
+
+
 # =====================================================
 # FOOTER
 # =====================================================
@@ -727,11 +689,11 @@ st.divider()
 st.markdown("""
 <p style="text-align:center; color:#91a9c4;">
 AI-Based Cognitive Radio Spectrum Sensing<br>
-Automated Dataset Classification | Random Forest
+Tuned Random Forest Classification
 </p>
 
 <p style="text-align:center; color:#637f9d; font-size:12px;">
-Predictions are generated from uploaded dataset features.
-This prototype does not currently receive live SDR measurements.
+Generated inputs are simulated feature combinations, not live RF data.
+Live spectrum sensing requires integration with RF measurement hardware.
 </p>
 """, unsafe_allow_html=True)

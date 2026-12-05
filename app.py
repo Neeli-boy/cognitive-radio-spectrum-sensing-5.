@@ -1,96 +1,96 @@
+from pathlib import Path
+import traceback
 
-import streamlit as st
-import pandas as pd
-import numpy as np
 import joblib
+import numpy as np
+import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+import streamlit as st
 
-# =====================================================
-# PAGE CONFIGURATION
-# =====================================================
-
+# ============================================================
+# PAGE CONFIG + FILE LOCATIONS
+# ============================================================
 st.set_page_config(
     page_title="AI Cognitive Radio | Spectrum Sensing",
     page_icon="📡",
-    layout="wide"
+    layout="wide",
+    initial_sidebar_state="expanded",
 )
 
+BASE_DIR = Path(__file__).resolve().parent
+MODEL_PATH = BASE_DIR / "tuned_random_forest.pkl"
+DATASET_PATH = BASE_DIR / "dataset.csv"
 FEATURES = ["Power", "Autocorr skew", "Autocorr kurt"]
+TARGET = "Signal presence (any)"
 
-# Observed training data ranges
+# These ranges describe the supplied dataset, not universal RF limits.
 FEATURE_RANGES = {
     "Power": (-93.964806, -79.491580),
     "Autocorr skew": (-0.438609, 10.767625),
-    "Autocorr kurt": (1.503427, 144.319729)
+    "Autocorr kurt": (1.503427, 144.319729),
 }
 
-# =====================================================
-# LOAD TRAINED MODEL
-# =====================================================
+# ============================================================
+# VISUAL STYLE
+# ============================================================
+st.markdown(
+    """
+    <style>
+    .stApp { background: linear-gradient(135deg, #071426 0%, #0b1d35 100%); }
+    header { visibility: hidden; }
+    .block-container { max-width: 1450px; padding-top: 1.8rem; padding-bottom: 2rem; }
+    h1, h2, h3 { color: #eaf2ff !important; }
+    p, label, .stMarkdown { color: #c5d4e8; }
+    div[data-testid="stMetric"] { background: #112943; border: 1px solid #23466b; padding: 16px; border-radius: 13px; }
+    div[data-testid="stMetricValue"] { color: #35c9ff; }
+    .stButton > button { background: linear-gradient(90deg, #087bce, #13b8c9); color: white; border: 0; border-radius: 10px; min-height: 2.8em; font-weight: 700; }
+    div[data-testid="stSidebar"] { background: #09182a; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+# ============================================================
+# FILE CHECKS + LOADERS
+# ============================================================
+def show_missing_file_error(path: Path, label: str) -> None:
+    st.error(f"{label} was not found: `{path.name}`")
+    st.markdown("**Streamlit is looking in this directory:**")
+    st.code(str(BASE_DIR))
+    st.markdown("**Files visible to the deployed app:**")
+    try:
+        visible = sorted(p.name for p in BASE_DIR.iterdir())
+        st.code("\n".join(visible) if visible else "(directory is empty)")
+    except Exception as exc:
+        st.code(str(exc))
+    st.info(
+        f"Upload `{path.name}` to the same GitHub folder as `app.py`, "
+        "commit it to the branch used by Streamlit, and reboot the app."
+    )
+
 
 @st.cache_resource
-def load_model():
-    return joblib.load("tuned_random_forest.pkl")
+def load_model(model_file: str, modified_time: float):
+    # modified_time is part of the cache key so a replaced model is reloaded.
+    return joblib.load(model_file)
 
-model = load_model()
-
-# =====================================================
-# LOAD ORIGINAL DATASET AND SELECT RANDOM REAL ROWS
-# =====================================================
 
 @st.cache_data
-def load_dataset():
-    data = pd.read_csv("dataset.csv")
-    required_columns = FEATURES + ["Signal presence (any)"]
-    missing = [col for col in required_columns if col not in data.columns]
+def load_dataset(dataset_file: str, modified_time: float) -> pd.DataFrame:
+    data = pd.read_csv(dataset_file)
+    required = FEATURES + [TARGET]
+    missing = [column for column in required if column not in data.columns]
     if missing:
-        raise ValueError(f"Dataset is missing required columns: {missing}")
+        raise ValueError(
+            "The dataset is missing required columns: " + ", ".join(missing)
+        )
 
-    data = data[required_columns].dropna().copy()
-    data["Signal presence (any)"] = data["Signal presence (any)"].astype(int)
-    return data
+    data = data[required].copy()
+    for column in required:
+        data[column] = pd.to_numeric(data[column], errors="coerce")
+    data = data.dropna(subset=required).reset_index(drop=True)
+    data[TARGET] = data[TARGET].astype(int)
 
-dataset = load_dataset()
-
-
-def generate_test_inputs(count=20):
-    """Randomly select actual rows from the original dataset.
-    The target label is stored only for comparison, never passed to the model.
-    """
-    selected = dataset.sample(n=min(count, len(dataset)), replace=False)
-
-    samples = []
-    for row_index, row in selected.iterrows():
-        sample = {feature: float(row[feature]) for feature in FEATURES}
-        sample["actual_label"] = int(row["Signal presence (any)"])
-        sample["dataset_row"] = int(row_index)
-        samples.append(sample)
-
-    return samples
-
-
-# =====================================================
-# SESSION STATE
-# =====================================================
-
-if "test_samples" not in st.session_state:
-    st.session_state.test_samples = generate_test_inputs()
-
-if "sample_index" not in st.session_state:
-    st.session_state.sample_index = 0
-
-if "batch_number" not in st.session_state:
-    st.session_state.batch_number = 1
-
-if "manual_mode" not in st.session_state:
-    st.session_state.manual_mode = False
-
-
-def next_sample():
-    if st.session_state.sample_index < len(st.session_state.test_samples) - 1:
-        st.session_state.sample_index += 1
-
-def previous_sample():
-    if st.session_state.sample_index > 0:
-        st.session_state.sample_index -= 1
+    invalid_labels = sorted(set(data[TARGET].unique()) - {0, 1})
+    if invalid_labels:

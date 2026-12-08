@@ -107,6 +107,55 @@ Random Forest Classification | Dataset-Based Testing
 </p>
 """, unsafe_allow_html=True)
 
+
+# ============================================================
+# QUICK CONCEPTS POPUP
+# ============================================================
+
+with st.popover("ⓘ QUICK CONCEPTS"):
+
+    st.markdown("### Project Concepts")
+
+    st.markdown("""
+    **Cognitive Radio**  
+    An intelligent radio system that adapts to its wireless environment.
+
+    ---
+
+    **Spectrum Sensing**  
+    Detecting whether a wireless channel is occupied or vacant.
+
+    ---
+
+    **Random Forest**  
+    A machine learning algorithm that combines multiple decision trees to make a prediction.
+
+    ---
+
+    **Power**  
+    Represents the power level of the observed signal.
+
+    ---
+
+    **Autocorrelation**  
+    Measures the similarity between a signal and a time-shifted version of itself.
+
+    ---
+
+    **Skewness**  
+    Measures the asymmetry of a data distribution.
+
+    ---
+
+    **Kurtosis**  
+    Describes the tail heaviness of a data distribution relative to a normal distribution.
+
+    ---
+
+    **Classification**  
+    Assigning input data to a category, such as Signal Present or Signal Absent.
+    """)
+
 st.divider()
 
 

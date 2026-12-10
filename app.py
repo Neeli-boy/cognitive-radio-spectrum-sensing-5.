@@ -1,3 +1,4 @@
+
 from pathlib import Path
 
 import streamlit as st
@@ -6,6 +7,7 @@ import numpy as np
 import joblib
 import plotly.express as px
 import plotly.graph_objects as go
+import sklearn
 
 
 # ============================================================
@@ -173,10 +175,12 @@ def check_file(path, description):
         st.code(str(BASE_DIR))
 
         st.write("Files currently visible:")
+
         try:
             st.code("\n".join(
                 sorted(file.name for file in BASE_DIR.iterdir())
             ))
+
         except Exception as error:
             st.error(str(error))
 
@@ -207,11 +211,17 @@ try:
 except Exception as error:
 
     st.error("Unable to load the trained Random Forest model.")
+
+    st.write(
+        "Current scikit-learn version:",
+        sklearn.__version__
+    )
+
     st.exception(error)
 
-    st.info(
-        "Check whether the scikit-learn version in requirements.txt "
-        "matches the version used when the model was saved."
+    st.warning(
+        "Ensure the deployment environment uses the same "
+        "scikit-learn version used to train and save the model."
     )
 
     st.stop()
@@ -951,4 +961,3 @@ Tuned Random Forest | Dataset-Based Classification
 This dashboard does not use live RF hardware or SDR measurements.
 </p>
 """, unsafe_allow_html=True)
-
